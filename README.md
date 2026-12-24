@@ -13,7 +13,7 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
    {
      "devices": [
        {
-         "device_id": "212305757751568",
+         "device_id": "<your-device-id>",
          "token": "<128-hex-char-v3-token>",
          "key": "<64-hex-char-v3-key>"
        }
@@ -47,15 +47,9 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
 ```bash
 python -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/pytest -q
+.venv/bin/python -m pytest -q
 node --check app/static/app.js
 ```
-
-## CI/CD & Semantic Versioning
-
-GitHub Actions (`.github/workflows/ci-release.yml`) automatically:
-- **On Pull Requests to `main`:** Runs `pytest`, JS syntax check, and verifies the Docker image builds (without pushing).
-- **On Merge/Push to `main`:** Runs tests, bumps Semantic Versioning (`vX.Y.Z`) from Conventional Commits (`feat:` -> minor, `BREAKING CHANGE` / `!:` -> major, otherwise patch), creates a GitHub Release, and publishes `ghcr.io/ehye/midea-ac-dashboard` (`latest`, `X.Y.Z`, `X.Y`).
 
 ## License
 
