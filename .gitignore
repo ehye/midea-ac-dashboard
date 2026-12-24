@@ -1,0 +1,11 @@
+
+midea-devices.json
+midea-local.json
+.env
+*.apk
+data/
+*.sqlite*
+__pycache__/
+.pytest_cache/
+.venv/
+*.pyc
