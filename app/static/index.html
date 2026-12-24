@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>AC · Home climate</title>
+<link rel="stylesheet" href="/static/style.css">
+<script defer src="/static/app.js"></script>
+<main>
+<header><h1>Home climate</h1><span id="badge">Connecting</span></header>
+<section>
+<div class="row"><strong>AC</strong><button id="power" disabled aria-label="AC power" role="switch" aria-checked="false">Off</button></div>
+<div class="pair"><div>Room<b id="room">—</b></div><div>Outdoor<b id="outside">—</b></div></div>
+<fieldset disabled>
+<legend>Target temperature</legend>
+<div class="row"><button id="minus" aria-label="Lower temperature">−</button><strong id="target">—</strong><button id="plus" aria-label="Raise temperature">+</button></div>
+<div class="pair">
+<label>Mode<select id="mode"><option disabled value="">—</option><option value="1">Auto</option><option value="2">Cool</option><option value="3">Dry</option><option value="4">Heat</option><option value="5">Fan only</option></select></label>
+<label>Fan speed<select id="fan"><option disabled value="">—</option><option value="102">Auto</option><option value="20">Low · 20%</option><option value="50">Medium · 50%</option><option value="80">High · 80%</option><option value="100">Max · 100%</option></select></label>
+</div>
+</fieldset>
+<small>Changing mode turns AC on.</small>
+<div role="status" id="message"></div>
+</section>
+<p id="seen">Waiting for first reading</p>
+<section><h2>Usage</h2>
+<div class="pair meter">
+<div>Live power<b id="watts">—</b></div><div>Today<b id="today">—</b></div>
+<div>Last 7 days<b id="week">—</b></div><div>Last 30 days<b id="month">—</b></div>
+</div>
+<small>Shanghai days include today. Energy sums measured intervals only. Gaps, resets and intervals spanning midnight are excluded.</small>
+<table><thead><tr><th>Period</th><th>Runtime</th><th>Avg room</th><th>Coverage</th></tr></thead><tbody></tbody></table>
+<small>Runtime counts observed time with power on.</small></section>
+</main>
+</html>
+

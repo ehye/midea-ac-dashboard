@@ -1,0 +1,202 @@
+import json
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+from app.config import create_device, load
+from app.store import DAY, Store
+
+ROOT = Path(__file__).resolve().parents[1]
+AC = json.loads((ROOT / "devices.json").read_text())[0]
+UID = AC["device_id"]
+BASE = "/api/devices/" + UID
+HOST = "http://192.168.2.240:8080"
+FAKE = dict(token="ab"*64, key="cd"*32)
+
+
+class MockAC:
+    def __init__(self):
+        self.reads = 0
+        self.writes = []
+        self.ignore = False
+        self.state = dict(power=True, mode=2, target_temperature=24, fan_speed=102,
+                          indoor_temperature=25, outdoor_temperature=31, **FAKE)
+
+    def register_update(self, callback):
+        self.callback = callback
+
+    async def connect(self):
+        return True
+
+    def set_refresh_interval(self, interval):
+        pass
+
+    async def open(self):
+        self.running = True
+
+    async def close(self):
+        self.running = False
+
+    async def refresh_status(self):
+        assert self.running
+        self.reads += 1
+        self.callback(self.state)
+
+    def set_attribute(self, name, value):
+        self.writes.append((name, value))
+        if not self.ignore:
+            self.state[name] = value
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    device = MockAC()
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "history.sqlite"))
+    monkeypatch.setenv("ALLOWED_HOSTS", HOST[7:])
+    monkeypatch.setattr(main, "load", lambda: dict(AC, **FAKE))
+    monkeypatch.setattr(main, "create_device", lambda config: device)
+    with TestClient(main.app, base_url=HOST, headers={"Origin": HOST}) as c:
+        for _ in range(100):
+            if c.get("/api/devices").json()[0]["online"]:
+                break
+            time.sleep(.01)
+        assert main.app.state.worker.online
+        yield c, device
+
+
+def test_inventory(tmp_path):
+    path = tmp_path / "fake.json"
+    row = dict(device_id=int(UID), **FAKE)
+    path.write_text(json.dumps([row]))
+    assert create_device(load(ROOT / "devices.json", path)).device_id == int(UID)
+    path.write_text(json.dumps([row, row]))
+    with pytest.raises(RuntimeError):
+        load(ROOT / "devices.json", path)
+
+
+def test_cache_and_controls(client):
+    c, d = client
+    for url in ["/", "/health", "/api/devices", BASE+"/history", BASE+"/stats"]:
+        r = c.get(url)
+        assert r.status_code == 200
+        assert all(secret not in r.text for secret in FAKE.values())
+    assert d.reads == 1
+    for k, v in dict(target_temperature=23.5, mode=3, fan_speed=50, power=False).items():
+        r = c.post(BASE+"/control", json={k:v})
+        assert r.status_code == 200 and r.json()[k] == v
+        assert all(secret not in r.text for secret in FAKE.values())
+    assert d.reads == 5
+    d.ignore = True
+    assert c.post(BASE+"/control", json={"power":True}).status_code == 502
+    assert len(d.writes) == 5
+
+
+def test_rejections(client):
+    c, d = client
+    url = BASE+"/control"
+    for body in [{"power":1}, {"mode":6}, {"fan_speed":101}, {"target_temperature":16},
+                 {"target_temperature":30.5}, {"power":True,"mode":1}, FAKE]:
+        r = c.post(url, json=body)
+        assert r.status_code == 422 and FAKE["token"] not in r.text
+    for headers in [{"Origin":"http://bad"}, {"Host":"bad","Origin":"http://bad"}, {"Origin":""}]:
+        assert c.post(url, headers=headers, json={"power":False}).status_code == 403
+    main.app.state.worker.seen -= 100
+    assert c.post(url, json={"power":False}).status_code == 503
+    assert not d.writes
+
+
+def test_stats(tmp_path):
+    path = tmp_path / "test.sqlite"
+    db = Store(path)
+    midnight = 20000 * DAY - 28800
+    state = dict(power=True, indoor_temperature=26)
+    for offset in [-90*DAY-200, -150, -50, 150]:
+        db.record(UID, midnight+offset, state)
+    db.record(UID, midnight+200, dict(state, power=False))
+    db.record(UID, midnight+900, state)
+    db.db.close()
+    db = Store(path)
+    assert len(db.history(UID, 0, midnight+900)) == 4
+    s = db.stats(UID, midnight-150, midnight+900, midnight+900)
+    assert [d["runtime_s"] for d in s["daily"]] == [150, 200]
+    assert s["avg_indoor_c"] == 26 and s["gap_s"] == 700
+    db.db.close()
+
+
+def test_transport_failure(client, caplog):
+    c, d = client
+
+    async def fail():
+        raise OSError(FAKE["token"])
+
+    d.refresh_status = fail
+    result = c.post(BASE+"/control", json={"power":False})
+    assert result.status_code == 502
+    assert c.get("/api/devices").json()[0]["stale"]
+    assert c.get("/health").status_code == 200
+    assert FAKE["token"] not in result.text + caplog.text
+    assert len(d.writes) == 1
+
+def test_meter_api(client):
+    c, device = client
+    assert c.get("/api/devices").json()[0]["power_w"] is None
+    device.state.update(realtime_power=420.5, current_energy_consumption=0.25,
+                        total_energy_consumption=50.12)
+    assert c.post(BASE+"/control", json={"power": True}).status_code == 200
+    expected = dict(power_w=420.5, current_energy_kwh=0.25, total_energy_kwh=50.12)
+    for reading in (c.get("/api/devices").json()[0],
+                    c.get(BASE+"/history").json()[-1]["state"],
+                    c.get(BASE+"/stats").json()):
+        assert expected.items() <= reading.items()
+    device.state.update(realtime_power=False, current_energy_consumption=-1,
+                        total_energy_consumption=float("nan"))
+    reading = c.post(BASE+"/control", json={"power": True}).json()
+    assert all(reading[k] is None for k in expected)
+
+
+def test_meter_intervals(tmp_path):
+    db = Store(tmp_path / "meter.sqlite")
+    start = 20000 * DAY - 28800
+    db.record(UID, start-100, dict(power=True))
+    assert db.history(UID, start-100, start)[0]["state"]["power_w"] is None
+    for offset, value in [(-10, 3), (10, 4), (40, 4.12), (70, 0), (100, 0.03),
+                          (130, None), (160, 2), (600, 5), (630, 5)]:
+        db.record(UID, start+offset, dict(power=True, total_energy_kwh=value,
+                                         current_energy_kwh=offset+100))
+    def stats(a, b):
+        return db.stats(UID, start+a, start+b, None)
+    assert stats(-100, 10)["energy_kwh"] is None
+    assert stats(20, 40)["energy_kwh"] is None
+    assert stats(100, 600)["energy_kwh"] is None
+    assert stats(600, 630)["energy_kwh"] == 0
+    result = stats(-100, 630)
+    assert [d["energy_kwh"] for d in result["daily"]] == [None, 0.15]
+    assert result["energy_observed_s"] == 90
+    db.db.close()
+
+
+def test_calendar_energy(tmp_path):
+    db = Store(tmp_path / "days.sqlite")
+    today = 20000 * DAY - 28800
+    for age in (30, 29, 7, 6, 0):
+        ts = today - age * DAY
+        db.record(UID, ts, dict(power=True, total_energy_kwh=0))
+        db.record(UID, ts+60, dict(power=True, total_energy_kwh=age+1))
+    for days, expected in [(1, 1), (7, 8), (30, 46)]:
+        result = db.stats(UID, today-(days-1)*DAY, today+120, None)
+        assert result["energy_kwh"] == expected
+    db.db.close()
+
+
+def test_calendar_api(client):
+    c, _ = client
+    end = 20000 * DAY - 28800
+    for days in (1, 7, 30):
+        response = c.get(BASE+f"/stats?calendar=true&days={days}&to={end}")
+        assert response.status_code == 200
+        result = response.json()
+        assert result["gap_s"] == (days-1)*DAY
+        assert result["energy_kwh"] is None
