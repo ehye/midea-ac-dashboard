@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import math
 import time
 from contextlib import suppress
@@ -31,6 +32,9 @@ class Worker:
         self.seen = None
         self.online = False
         self.received = {}
+        self.meter = {}
+        self.meter_seen = None
+        self.meter_reply = asyncio.Event()
         device.register_update(self.update)
 
     def update(self, data):
@@ -39,18 +43,56 @@ class Worker:
             if key in data and (value is None or
                                 isinstance(value, (int, float)) and math.isfinite(value)):
                 self.received[key] = value
-        # Standard AC refresh includes MessagePowerQuery (C1 group 0x44).
+        reading = {}
         for source, field in METER.items():
             if source in data:
                 value = data[source]
                 valid_meter = type(value) in (int, float) and math.isfinite(value) and value >= 0
-                self.received[field] = value if valid_meter else None
+                reading[field] = value if valid_meter else None
+        if reading:
+            self.meter = reading
+            if any(v is not None for v in reading.values()):
+                self.meter_seen = int(time.time())
+                self.meter_reply.set()
+                # A separate C1 reply may arrive after the status exchange.
+                if self.online and not self.lock.locked() and self.meter_seen - self.seen < 60:
+                    self.store.record(self.uid, self.meter_seen, self.with_meter())
         if self.received.get("power") is not None:
             self.reply.set()
 
+    def with_meter(self):
+        result = dict(self.values, meter_seen=self.meter_seen)
+        if self.meter_seen and time.time() - self.meter_seen < 180:
+            result.update(self.meter)
+        return result
+
+    async def poll_meter(self):
+        from midealocal.devices.ac.message import MessagePowerQuery
+
+        await asyncio.sleep(1)
+        while True:
+            deadline = time.monotonic() + 60
+            if self.online:
+                # Only send queries supported by the selected AC protocol.
+                try:
+                    async with self.lock:
+                        query = next((q for q in self.device.build_query()
+                                      if isinstance(q, MessagePowerQuery)), None)
+                        if query and self.online:
+                            self.meter_reply.clear()
+                            self.device.build_send(query)
+                    if query:
+                        await asyncio.wait_for(self.meter_reply.wait(), 5)
+                except TimeoutError:
+                    pass
+                except Exception:
+                    # A meter transport failure must not stop future polls or controls.
+                    logging.getLogger(__name__).warning("AC meter query failed")
+            await asyncio.sleep(max(0, deadline - time.monotonic()))
+
     def snapshot(self):
         stale = not self.online or time.time() - self.seen >= 90
-        return dict(self.values, device_id=self.uid, name="AC", online=self.online,
+        return dict(self.with_meter(), device_id=self.uid, name="AC", online=self.online,
                     stale=stale, last_seen=self.seen)
 
     async def exchange(self, command=None):
@@ -76,7 +118,7 @@ class Worker:
                     await asyncio.sleep(0.2)  # collect separate sensor replies
                     self.values = {k: self.received.get(k) for k in FIELDS}
                     self.seen = int(time.time())
-                    self.store.record(self.uid, self.seen, self.values)
+                    self.store.record(self.uid, self.seen, self.with_meter())
                     self.online = True
                     if command and self.values[command[0]] != command[1]:
                         return "unconfirmed"
@@ -88,19 +130,26 @@ class Worker:
                     await self.device.close()
                 with suppress(Exception):
                     if was_online:
-                        self.store.record(self.uid, self.seen + 1, None)
+                        self.store.record(self.uid, max(self.seen, self.meter_seen or 0) + 1, None)
                     else:
                         self.store.record(self.uid, int(time.time()), None)
                 return "unconfirmed"
 
     async def run(self):
         delay = 5
+        meter_task = None
         try:
             while True:
                 await self.exchange()
+                if self.online and meter_task is None and hasattr(self.device, "build_query"):
+                    meter_task = asyncio.create_task(self.poll_meter())
                 await asyncio.sleep(30 if self.online else delay)
                 delay = 5 if self.online else min(delay * 2, 60)
         finally:
+            if meter_task:
+                meter_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await meter_task
             await self.device.close()
 
 

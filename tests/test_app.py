@@ -168,13 +168,13 @@ def test_meter_intervals(tmp_path):
                                          current_energy_kwh=offset+100))
     def stats(a, b):
         return db.stats(UID, start+a, start+b, None)
-    assert stats(-100, 10)["energy_kwh"] is None
-    assert stats(20, 40)["energy_kwh"] is None
-    assert stats(100, 600)["energy_kwh"] is None
+    assert stats(-100, 10)["energy_kwh"] == 1
+    assert stats(20, 40)["energy_kwh"] == 0.08
+    assert stats(100, 600)["energy_kwh"] == 4.97
     assert stats(600, 630)["energy_kwh"] == 0
     result = stats(-100, 630)
-    assert [d["energy_kwh"] for d in result["daily"]] == [None, 0.15]
-    assert result["energy_observed_s"] == 90
+    assert [d["energy_kwh"] for d in result["daily"]] == [0.5, 5.62]
+    assert result["energy_observed_s"] == 610
     db.db.close()
 
 
@@ -200,3 +200,56 @@ def test_calendar_api(client):
         result = response.json()
         assert result["gap_s"] == (days-1)*DAY
         assert result["energy_kwh"] is None
+
+def test_overnight_usage():
+    db = Store(":memory:")
+    midnight = DAY * 20000 - 28800
+    start = midnight - 8 * 3600
+    for minutes in range(-120, 361, 5):
+        state = dict(power=minutes < 360)
+        if minutes in (-120, 360):
+            state["total_energy_kwh"] = 10 if minutes < 0 else 14
+        db.record(UID, midnight + minutes * 60, state)
+    result = db.stats(UID, start, start+DAY, midnight+21600, hourly=True)
+    assert result["runtime_s"] == 28800
+    assert result["energy_kwh"] == 4
+    assert result["intervals"] == [dict(start=midnight-7200, end=midnight+21600, power=True)]
+    assert [h["energy_kwh"] for h in result["hourly"]] == [None]*6 + [0.5]*8 + [None]*10
+    db.db.close()
+
+
+def test_meter_cache_and_gap():
+    db = Store(":memory:")
+    db.record(UID, 100, dict(power=True, total_energy_kwh=522.5, meter_seen=100))
+    db.record(UID, 200, dict(power=True, total_energy_kwh=522.5, meter_seen=100))
+    db.record(UID, 300, None)
+    db.record(UID, 2200, dict(power=False, total_energy_kwh=527.63))
+    result = db.stats(UID, 0, DAY, 2200, hourly=True)
+    assert result["energy_kwh"] == 5.13
+    assert result["energy_observed_s"] == 2100
+    assert result["runtime_s"] == 200
+    db.db.close()
+
+
+def test_late_meter_and_expiry(tmp_path):
+    worker = main.Worker(UID, MockAC(), Store(tmp_path / "late.sqlite"))
+    worker.online = True
+    worker.seen = int(time.time())
+    worker.values["power"] = True
+    worker.update(dict(total_energy_consumption=527.63, realtime_power=420))
+    worker.update(dict(power=True))
+    assert worker.snapshot()["power_w"] == 420
+    assert worker.store.history(UID, 0, worker.meter_seen)[0]["state"]["total_energy_kwh"] == 527.63
+    worker.meter_seen -= 180
+    assert worker.snapshot()["power_w"] is None
+    worker.store.db.close()
+
+
+def test_rolling_api(client):
+    c, _ = client
+    result = c.get(BASE+"/stats?hours=24").json()
+    assert result["end"] - result["start"] == DAY
+    assert len(result["hourly"]) == 24
+    assert result["energy_kwh"] is None
+    for query in ["hours=23", "hours=24&calendar=true", "hours=24&days=7"]:
+        assert c.get(BASE+"/stats?"+query).status_code == 422

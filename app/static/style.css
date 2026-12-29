@@ -28,3 +28,17 @@ table{width:100%;margin:12px 0;border-collapse:collapse;font-size:.9rem}
 td,th{text-align:right;padding:8px 0;border-bottom:1px solid #edf2f1;font-variant-numeric:tabular-nums}
 th:first-child,td:first-child{text-align:left}
 @media(max-width:380px){section{padding:14px}th,td,small{font-size:.74rem}}
+
+#watts{color:#08645c;background:#edf7f5;padding:4px 10px;border-radius:20px;font-weight:600}
+#plot{position:relative;margin:20px 16px 32px 33px;height:178px;font-size:11px;color:#506c70}
+#plot svg{display:block;overflow:visible;margin-bottom:10px}
+#plot span,#plot time{position:absolute;right:102%;transform:translateY(-50%)}
+#plot time{right:auto;top:102%;transform:translateX(-50%)}
+#plot button{position:absolute;top:0;height:100%;width:4.16667%;padding:0;background:transparent;border-radius:4px}
+#plot button[aria-pressed=true]{background:#086c6218;outline:1px solid #8cbdb5}
+.legend{display:flex;justify-content:center;gap:10px;color:#547076;font-size:12px}
+.legend span:before{content:"";display:inline-block;width:9px;height:9px;background:#138479;border-radius:2px;margin-right:4px}
+.legend span:nth-child(2):before{background:#eba748}
+.legend span:nth-child(3):before{background:#dce8e5}
+#detail{border:1px solid #dae7e6;border-radius:12px;padding:10px;font-size:14px;margin:14px 0 6px;font-variant-numeric:tabular-nums}
+.totals{margin-top:14px}

@@ -47,45 +47,67 @@ class Store:
             result.append(dict(ts=ts, state=state))
         return result
 
-    def stats(self, uid, start, end, seen):
-        rows = self.history(uid, start - MAX_GAP, end)
-        totals = {}
-        for i, row in enumerate(rows):
-            state = row["state"]
-            if not state:
-                continue
-            ts = row["ts"]
-            until = rows[i+1]["ts"] if i+1 < len(rows) else min(end, seen or ts)
-            if until - ts > MAX_GAP:
-                continue
-            t = max(start, ts)
-            while t < until:
+    def stats(self, uid, start, end, seen, hourly=False):
+        # Include a preceding counter for partial first hours on sparse devices.
+        rows = self.history(uid, max(0, start - DAY), end)
+        days = {}
+        hours = [dict(start=start + i * 3600, runtime_s=0, observed_s=0,
+                      energy_kwh=None, energy_observed_s=0) for i in range(24)] if hourly else []
+        intervals = []
+
+        def segments(left, right):
+            t = max(start, left)
+            while t < min(right, end):
                 date = datetime.fromtimestamp(t, SHANGHAI).date().isoformat()
-                day = totals.setdefault(date, dict(date=date, runtime_s=0, observed_s=0,
-                                                    degree_s=0, temperature_s=0,
-                                                    energy_kwh=None, energy_observed_s=0))
-                stop = min(until, midnight(t) + DAY)
-                # Never prorate a counter delta across a day or range boundary.
-                if i+1 < len(rows) and t == ts and stop == until:
-                    following = rows[i+1]["state"] or {}
-                    before = state.get("total_energy_kwh")
-                    after = following.get("total_energy_kwh")
-                    if before is not None and after is not None and after >= before:
-                        day["energy_kwh"] = round((day["energy_kwh"] or 0) + (after - before), 2)
-                        day["energy_observed_s"] += until - ts
-                if state.get("power") is None:
-                    t = stop
-                    continue
-                seconds = stop - t
-                day["observed_s"] += seconds
-                if state["power"]:
-                    day["runtime_s"] += seconds
+                day = days.setdefault(date, dict(date=date, runtime_s=0, observed_s=0,
+                                                 degree_s=0, temperature_s=0,
+                                                 energy_kwh=None, energy_observed_s=0))
+                stop = min(right, end, midnight(t) + DAY)
+                targets = [day]
+                if hourly:
+                    hour = hours[(t - start) // 3600]
+                    targets.append(hour)
+                    stop = min(stop, hour["start"] + 3600)
+                yield targets, stop - t
+                t = stop
+
+        previous = None
+        for i, row in enumerate(rows):
+            state = row["state"] or {}
+            ts = row["ts"]
+            value = state.get("total_energy_kwh")
+            stamp = state.get("meter_seen") or ts
+            if value is not None and (previous is None or stamp > previous[0]):
+                if previous and value >= previous[1]:
+                    before, counter = previous
+                    for targets, seconds in segments(before, stamp):
+                        delta = (value - counter) * seconds / (stamp - before)
+                        for item in targets:
+                            item["energy_kwh"] = (item["energy_kwh"] or 0) + delta
+                            item["energy_observed_s"] += seconds
+                previous = stamp, value
+
+            until = rows[i+1]["ts"] if i+1 < len(rows) else min(end, seen or ts)
+            power = state.get("power")
+            if power is None or until - ts > MAX_GAP or until <= max(start, ts):
+                continue
+            if hourly:
+                left = max(start, ts)
+                if intervals and intervals[-1]["end"] == left and intervals[-1]["power"] == power:
+                    intervals[-1]["end"] = until
+                else:
+                    intervals.append(dict(start=left, end=until, power=power))
+            for targets, seconds in segments(ts, until):
+                for item in targets:
+                    item["observed_s"] += seconds
+                    if power:
+                        item["runtime_s"] += seconds
                 temp = state.get("indoor_temperature")
                 if temp is not None:
-                    day["degree_s"] += temp * seconds
-                    day["temperature_s"] += seconds
-                t = stop
-        daily = list(totals.values())
+                    targets[0]["degree_s"] += temp * seconds
+                    targets[0]["temperature_s"] += seconds
+
+        daily = [days[key] for key in sorted(days)]
         result = {k: sum(d[k] for d in daily) for k in
                   ("runtime_s", "observed_s", "degree_s", "temperature_s", "energy_observed_s")}
         readings = [d["energy_kwh"] for d in daily if d["energy_kwh"] is not None]
@@ -96,5 +118,10 @@ class Store:
             duration = item.pop("temperature_s")
             degrees = item.pop("degree_s")
             item["avg_indoor_c"] = round(degrees / duration, 1) if duration else None
+        for item in daily + hours:
+            if item["energy_kwh"] is not None:
+                item["energy_kwh"] = round(item["energy_kwh"], 5 if "start" in item else 2)
+        if hourly:
+            result.update(start=start, end=end, hourly=hours, intervals=intervals)
         return dict(result, daily=daily, gap_s=end-start-result["observed_s"])
 

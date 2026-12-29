@@ -83,10 +83,16 @@ async def control(uid: str, request: Request):
 @app.get("/api/devices/{uid}/history")
 @app.get("/api/devices/{uid}/stats")
 async def report(uid: str, request: Request, days: int = Query(7, ge=1, le=90),
+                 hours: int | None = Query(None, ge=24, le=24),
                  start: int | None = Query(None, alias="from"),
                  to: int | None = None, calendar: bool = False):
     ac = worker(uid)
     now = int(time.time())
+    if hours is not None:
+        if (not request.url.path.endswith("/stats") or calendar or start is not None
+                or "days" in request.query_params or to is not None):
+            raise HTTPException(422, "Use hours=24 alone")
+        return ac.store.stats(uid, now - DAY, now, ac.seen, hourly=True)
     end = now if to is None else to
     begin = end - days * DAY if start is None else start
     if calendar and start is None:

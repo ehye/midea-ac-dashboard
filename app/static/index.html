@@ -23,14 +23,20 @@
 <div role="status" id="message"></div>
 </section>
 <p id="seen">Waiting for first reading</p>
-<section><h2>Usage</h2>
+<section>
+<div class="row"><h2>Last 24 hours</h2><span id="watts">—</span></div>
+<small id="meterSeen"></small>
 <div class="pair meter">
-<div>Live power<b id="watts">—</b></div><div>Today<b id="today">—</b></div>
-<div>Last 7 days<b id="week">—</b></div><div>Last 30 days<b id="month">—</b></div>
+<div>Energy used<b id="energy">—</b></div><div>Runtime<b id="runtime">—</b></div>
 </div>
-<small>Shanghai days include today. Energy sums measured intervals only. Gaps, resets and intervals spanning midnight are excluded.</small>
-<table><thead><tr><th>Period</th><th>Runtime</th><th>Avg room</th><th>Coverage</th></tr></thead><tbody></tbody></table>
-<small>Runtime counts observed time with power on.</small></section>
+<div class="row"><strong>Hourly usage</strong><small>kWh · UTC+8</small></div>
+<div id="plot" role="group" aria-label="Hourly usage"></div>
+<div class="legend"><span>Energy</span><span>AC on</span><span>AC off</span> × Missing</div>
+<div id="detail" role="status"></div>
+<small id="coverage"></small>
+</section>
+<section class="totals"><h2>Rolling totals</h2>
+<table><thead><tr><th>Period</th><th>Energy</th><th>Runtime</th><th>Avg room</th></tr></thead><tbody></tbody></table>
+<small>Energy estimated between meter readings. Runtime counts observed time with AC on.</small></section>
 </main>
 </html>
-
