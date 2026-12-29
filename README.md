@@ -3,7 +3,7 @@
 Minimal, offline, self-hosted Docker web dashboard for monitoring and controlling a Midea air conditioner (`0xAC`) over local LAN TCP `6444` (protocol v3) using [`midea-local`](https://pypi.org/project/midea-local/).
 
 - **Zero cloud at runtime:** No Midea account login, no Home Assistant, no MQTT broker.
-- **Local stats & power metering:** Logs state changes and 5-minute snapshots to SQLite (`/data/history.sqlite`), tracking daily / 7-day / 30-day runtime, indoor temperature, and (when supported by AC hardware) real-time wattage (`W`) and energy consumption (`kWh`) in `Asia/Shanghai` (UTC+8).
+- **Local stats & power metering:** Logs state changes and 5-minute snapshots to SQLite (`/data/history.sqlite`), tracking rolling 24-hour / 7-day / 30-day runtime, indoor temperature, and (when supported by AC hardware) real-time wattage (`W`) and energy consumption (`kWh`) in `Asia/Shanghai` (UTC+8).
 - **Safe controls:** Power toggle, target temperature (`17–30 °C` in `0.5 °C` steps), mode, and fan speed with readback confirmation and same-origin protection.
 
 ## Quick Deploy on Proxmox Docker LXC
@@ -45,6 +45,14 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
 - `POST /api/devices/{id}/control` — Single-field AC control with readback confirmation
 - `GET /api/devices/{id}/history?days=7` — Recorded samples (`days=1..90` or `from`/`to` UTC epoch seconds)
 - `GET /api/devices/{id}/stats?days=7` — Daily and period runtime, temperature, and energy totals (`UTC+8`)
+
+- `GET /api/devices/{id}/stats?hours=24` — Rolling 24 hours with hourly buckets and observed power intervals (Unix seconds). Use this parameter alone.
+
+### Reading the usage chart
+
+The dashboard requests meter data separately every minute. Live watts expire after three minutes. The chart refreshes every minute and keeps overnight runs together. Select an hour for details. A blank timeline segment means unknown status. A × means no energy reading.
+
+Energy comes from differences between cumulative readings, including across disconnects. Each difference is spread uniformly across elapsed time to estimate hourly and daily shares. Counter decreases start a new baseline. The first hour can use a preceding reading up to 24 hours before the window. Time after the latest meter reading stays uncovered. Runtime counts only observed powered intervals up to six minutes apart. Existing SQLite history works without migration.
 
 ## Local Development & Tests
 
