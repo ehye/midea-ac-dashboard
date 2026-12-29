@@ -87,8 +87,8 @@ async function send(key, value) {
   } finally { busy = false; refresh(); }
 }
 $("#power").onclick = () => send("power", !ac.power);
-$("#minus").onclick = () => send("target_temperature", Math.max(17, ac.target_temperature-1));
-$("#plus").onclick = () => send("target_temperature", Math.min(30, ac.target_temperature+1));
+$("#minus").onclick = () => send("target_temperature", Math.max(17, ac.target_temperature-0.5));
+$("#plus").onclick = () => send("target_temperature", Math.min(30, ac.target_temperature+0.5));
 $("#mode").onchange = e => send("mode", Number(e.target.value));
 $("#fan").onchange = e => send("fan_speed", Number(e.target.value));
 refresh();
