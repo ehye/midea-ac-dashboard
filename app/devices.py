@@ -18,7 +18,7 @@ def valid(name, value):
         return type(value) is bool
     if name == "target_temperature":
         return type(value) in (int, float) and 17 <= value <= 30 and value * 2 % 1 == 0
-    if name == "mode":
+    if name in ("mode", "power_on_mode"):
         return type(value) is int and 1 <= value <= 5
     return name == "fan_speed" and type(value) is int and (1 <= value <= 100 or value == 102)
 
@@ -95,6 +95,18 @@ class Worker:
         return dict(self.with_meter(), device_id=self.uid, name="AC", online=self.online,
                     stale=stale, last_seen=self.seen)
 
+    async def read_status(self):
+        # Ignore optimistic writes. Require a new status response.
+        self.reply.clear()
+        self.received.clear()
+        await self.device.refresh_status()
+        await self.reply.wait()
+        await asyncio.sleep(0.2)  # collect separate sensor replies
+        self.values = {k: self.received.get(k) for k in FIELDS}
+        self.seen = int(time.time())
+        self.store.record(self.uid, self.seen, self.with_meter())
+        self.online = True
+
     async def exchange(self, command=None):
         async with self.lock:
             if command and self.snapshot()["stale"]:
@@ -108,18 +120,19 @@ class Worker:
                         self.device.set_refresh_interval(300)
                         await self.device.open()
                     if command:
-                        self.device.set_attribute(*command)
+                        name, value = command
+                        # The AC driver powers on with every mode write.
+                        if name == "mode":
+                            await self.read_status()
+                            if self.values["power"] is not True:
+                                return "off"
+                        self.device.set_attribute("mode" if name == "power_on_mode" else name, value)
                         await asyncio.sleep(0.3)
-                    # Ignore optimistic writes. Require a new status response.
-                    self.reply.clear()
-                    self.received.clear()
-                    await self.device.refresh_status()
-                    await self.reply.wait()
-                    await asyncio.sleep(0.2)  # collect separate sensor replies
-                    self.values = {k: self.received.get(k) for k in FIELDS}
-                    self.seen = int(time.time())
-                    self.store.record(self.uid, self.seen, self.with_meter())
-                    self.online = True
+                    await self.read_status()
+                    if command and command[0] in ("mode", "power_on_mode"):
+                        if self.values["power"] is not True or self.values["mode"] != command[1]:
+                            return "unconfirmed"
+                        return "ok"
                     if command and self.values[command[0]] != command[1]:
                         return "unconfirmed"
                     return "ok"

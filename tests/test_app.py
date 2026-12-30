@@ -48,6 +48,8 @@ class MockAC:
     def set_attribute(self, name, value):
         self.writes.append((name, value))
         if not self.ignore:
+            if name == "mode":
+                self.state["power"] = True
             self.state[name] = value
 
 
@@ -88,7 +90,7 @@ def test_cache_and_controls(client):
         r = c.post(BASE+"/control", json={k:v})
         assert r.status_code == 200 and r.json()[k] == v
         assert all(secret not in r.text for secret in FAKE.values())
-    assert d.reads == 5
+    assert d.reads == 6
     d.ignore = True
     assert c.post(BASE+"/control", json={"power":True}).status_code == 502
     assert len(d.writes) == 5
@@ -97,7 +99,7 @@ def test_cache_and_controls(client):
 def test_rejections(client):
     c, d = client
     url = BASE+"/control"
-    for body in [{"power":1}, {"mode":6}, {"fan_speed":101}, {"target_temperature":16},
+    for body in [{"power":1}, {"mode":6}, {"power_on_mode":True}, {"power_on_mode":6}, {"fan_speed":101}, {"target_temperature":16},
                  {"target_temperature":30.5}, {"power":True,"mode":1}, FAKE]:
         r = c.post(url, json=body)
         assert r.status_code == 422 and FAKE["token"] not in r.text
@@ -253,3 +255,18 @@ def test_rolling_api(client):
     assert result["energy_kwh"] is None
     for query in ["hours=23", "hours=24&calendar=true", "hours=24&days=7"]:
         assert c.get(BASE+"/stats?"+query).status_code == 422
+
+
+def test_mode_after_external_shutdown(client):
+    c, d = client
+    url = BASE + "/control"
+    d.state["power"] = False
+    assert c.post(url, json={"mode": 3}).status_code == 409
+    assert not d.writes
+    d.ignore = True
+    assert c.post(url, json={"power_on_mode": 2}).status_code == 502
+    d.ignore = False
+    response = c.post(url, json={"power_on_mode": 3})
+    assert response.status_code == 200
+    assert response.json()["power"] is True and response.json()["mode"] == 3
+    assert d.writes == [("mode", 2), ("mode", 3)]
