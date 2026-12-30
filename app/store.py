@@ -28,6 +28,10 @@ class Store:
             PRIMARY KEY(device_id, date))""")
         self.meter_day = {}
         with self.db:
+            columns = {row[1] for row in self.db.execute("PRAGMA table_info(daily_usage)")}
+            for field in ("min_indoor_c", "max_indoor_c"):
+                if field not in columns:
+                    self.db.execute(f"ALTER TABLE daily_usage ADD COLUMN {field} REAL")
             for uid, in self.db.execute("SELECT DISTINCT device_id FROM samples").fetchall():
                 self.archive(uid, int(time.time()))
 
@@ -49,17 +53,20 @@ class Store:
                     "SELECT 1 FROM daily_usage WHERE device_id=? AND date=?",
                     (uid, d["date"])).fetchone():
                 continue
-            self.db.execute("INSERT OR REPLACE INTO daily_usage VALUES(?,?,?,?)",
-                            (uid, d["date"], d["runtime_s"], d["energy_kwh"]))
+            self.db.execute("""INSERT OR REPLACE INTO daily_usage
+                (device_id,date,runtime_s,energy_kwh,min_indoor_c,max_indoor_c)
+                VALUES(?,?,?,?,?,?)""", (uid, d["date"], d["runtime_s"], d["energy_kwh"],
+                                         d["min_indoor_c"], d["max_indoor_c"]))
 
     def monthly(self, uid, month, now, seen):
         today = datetime.fromtimestamp(now, SHANGHAI).date().isoformat()
         month = month or today[:7]
         first = self.db.execute("SELECT MIN(date) FROM daily_usage WHERE device_id=?",
                                 (uid,)).fetchone()[0]
-        daily = [dict(date=date, runtime_s=runtime, energy_kwh=kwh)
-                 for date, runtime, kwh in self.db.execute(
-                     "SELECT date,runtime_s,energy_kwh FROM daily_usage "
+        daily = [dict(date=date, runtime_s=runtime, energy_kwh=kwh,
+                      min_indoor_c=low, max_indoor_c=high)
+                 for date, runtime, kwh, low, high in self.db.execute(
+                     "SELECT date,runtime_s,energy_kwh,min_indoor_c,max_indoor_c FROM daily_usage "
                      "WHERE device_id=? AND date BETWEEN ? AND ? ORDER BY date",
                      (uid, month+"-01", month+"-31"))]
         if month == today[:7]:
@@ -116,6 +123,7 @@ class Store:
             while t < min(right, end):
                 date = datetime.fromtimestamp(t, SHANGHAI).date().isoformat()
                 day = days.setdefault(date, dict(date=date, runtime_s=0, observed_s=0,
+                                                 min_indoor_c=None, max_indoor_c=None,
                                                  degree_s=0, temperature_s=0,
                                                  energy_kwh=None, energy_observed_s=0))
                 stop = min(right, end, midnight(t) + DAY)
@@ -162,6 +170,12 @@ class Store:
                         item["runtime_s"] += seconds
                 temp = state.get("indoor_temperature")
                 if temp is not None:
+                    if power:
+                        day = targets[0]
+                        if day["min_indoor_c"] is None or temp < day["min_indoor_c"]:
+                            day["min_indoor_c"] = temp
+                        if day["max_indoor_c"] is None or temp > day["max_indoor_c"]:
+                            day["max_indoor_c"] = temp
                     targets[0]["degree_s"] += temp * seconds
                     targets[0]["temperature_s"] += seconds
 

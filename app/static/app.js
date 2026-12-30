@@ -39,6 +39,20 @@ function render() {
 }
 const picker = $("#month");
 let calendarRequest = 0;
+let selectedDate = null;
+function showDay(day) {
+  const panel = $("#dayDetails");
+  panel.hidden = !selectedDate;
+  if (panel.hidden) return;
+  const active = day?.runtime_s > 0;
+  panel.querySelectorAll("div").forEach(item => item.hidden = !active);
+  panel.querySelector("span").hidden = active;
+  if (active) {
+    $("#dayRuntime").textContent = runtime(day);
+    $("#dayLow").textContent = temp(day.min_indoor_c);
+    $("#dayHigh").textContent = temp(day.max_indoor_c);
+  }
+}
 function monthControls() {
   $("#prevMonth").disabled = !picker.value || picker.value <= picker.min;
   $("#nextMonth").disabled = !picker.value || picker.value >= picker.max;
@@ -59,7 +73,11 @@ monthControls();
 async function loadCalendar(changed = false) {
   const request = ++calendarRequest;
   const grid = $("#dates");
-  if (changed) grid.textContent = "Loading?";
+  if (changed) {
+    selectedDate = null;
+    showDay();
+  }
+  if (changed) grid.textContent = "Loading...";
   monthControls();
   try {
     const query = picker.value ? "?month="+encodeURIComponent(picker.value) : "";
@@ -77,7 +95,15 @@ async function loadCalendar(changed = false) {
     for (let i=1; i<=count; i++) {
       const date = data.month+"-"+String(i).padStart(2,"0");
       const day = days.get(date);
-      const cell = document.createElement("div");
+      const cell = document.createElement("button");
+      cell.disabled = date > data.today;
+      cell.setAttribute("aria-label", date + (day?.runtime_s > 0 ? " " + energy(day.energy_kwh) : ""));
+      cell.setAttribute("aria-pressed", String(selectedDate === date));
+      cell.onclick = () => {
+        selectedDate = selectedDate === date ? null : date;
+        cells.forEach(item => item.setAttribute("aria-pressed", String(item === cell && !!selectedDate)));
+        showDay(day);
+      };
       if (i === 1) cell.style.gridColumnStart = offset+1;
       if (date === data.today) cell.setAttribute("aria-current","date");
       if (date > data.today) cell.className = "future";
@@ -92,9 +118,15 @@ async function loadCalendar(changed = false) {
       }
       cells.push(cell);
     }
+    const focus = Array.from(grid.children).indexOf(document.activeElement);
     grid.replaceChildren(...cells);
+    if (focus >= 0) cells[focus]?.focus({preventScroll:true});
+    showDay(days.get(selectedDate));
   } catch {
-    if (request === calendarRequest) grid.textContent = "Monthly usage unavailable";
+    if (request === calendarRequest) {
+      $("#dayDetails").hidden = true;
+      grid.textContent = "Monthly usage unavailable";
+    }
   }
 }
 
@@ -142,7 +174,7 @@ const timeLabel = new Intl.DateTimeFormat("en-GB", {
 });
 const label = ts => timeLabel.format(ts * 1000);
 function runtime(s) {
-  if (!s.observed_s) return "—";
+  if (!s.observed_s && !s.runtime_s) return "—";
   const m = Math.floor(s.runtime_s / 60);
   return m === 0 && s.runtime_s ? "<1 min" : Math.floor(m/60)+" h "+m%60+" min";
 }
