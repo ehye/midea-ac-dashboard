@@ -48,6 +48,12 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
 
 - `GET /api/devices/{id}/stats?hours=24` — Rolling 24 hours with hourly buckets and observed power intervals (Unix seconds). Use this parameter alone.
 
+- `GET /api/devices/{id}/monthly?month=YYYY-MM` ? Daily runtime and kWh for a UTC+8 month. Defaults to this month.
+
+### Monthly usage
+
+Use the arrows or month picker to browse Sunday-first calendars. Active days show estimated kWh, or a dash when meter readings are missing. Inactive dates show only the day number. The dashboard keeps daily summaries indefinitely and raw readings for 90 days. Existing readings are imported automatically. Previously deleted history cannot be recovered.
+
 ### Reading the usage chart
 
 The dashboard requests meter data separately every minute. Live watts expire after three minutes. The chart refreshes every minute and keeps overnight runs together. Select an hour for details. A blank timeline segment means unknown status. A × means no energy reading.

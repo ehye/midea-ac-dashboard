@@ -37,3 +37,14 @@ th:first-child,td:first-child{text-align:left}
 #plot button{position:absolute;top:0;height:100%;padding:0;background:transparent;border-radius:4px}
 #plot button[aria-pressed=true]{background:#086c6218;outline:1px solid #8cbdb5}
 #detail{border:1px solid #dae7e6;border-radius:12px;padding:10px;font-size:14px;margin:14px 0 6px;font-variant-numeric:tabular-nums}
+
+.months{margin:14px 0;gap:8px}
+.months button{width:42px;min-height:40px;font-size:18px}
+#month{min-width:0;max-width:65%;border:0;background:transparent;color:inherit;font:600 1rem system-ui;text-align:center}
+.week,#dates:not(:empty):has(div){display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.week{font-size:.76rem;color:#506c70;margin-bottom:8px}
+#dates>div{min-height:60px;padding:6px 1px;border-top:1px solid #edf2f1;font-size:.88rem;font-variant-numeric:tabular-nums}
+#dates span{display:block;font-size:.69rem;line-height:1.2;font-weight:600;color:#086c62;margin-top:4px}
+#dates [aria-current]{background:#e6f4f1;border-radius:10px;font-weight:700}
+#dates .future{color:#829797}
+@media(max-width:490px){#dates span{max-width:5ch;margin-inline:auto}#dates>div{min-height:64px}}

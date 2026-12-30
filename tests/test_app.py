@@ -301,3 +301,45 @@ def test_usage_bar_gaps_and_missing_meter():
     assert bars[-1]["energy_observed_s"] == 50
     assert usage_bars(spans, [])[0]["energy_kwh"] is None
     assert usage_bars([], []) == []
+
+
+def test_monthly_archive(tmp_path):
+    from datetime import datetime
+    from app.store import SHANGHAI
+
+    path = tmp_path / "archive.sqlite"
+    db = Store(path)
+    boundary = int(datetime(2024, 3, 1, tzinfo=SHANGHAI).timestamp())
+    db.record(UID, boundary-120, dict(power=True, total_energy_kwh=12))
+    db.record(UID, boundary, dict(power=True))
+    db.record(UID, boundary+120, dict(power=False, total_energy_kwh=13))
+    feb = db.monthly(UID, "2024-02", boundary+120, boundary+120)
+    assert feb["daily"] == [dict(date="2024-02-29", runtime_s=120, energy_kwh=0.5)]
+    assert db.monthly(UID, None, boundary+120, boundary+120)["daily"][0]["energy_kwh"] == 0.5
+    later = boundary + 100 * DAY
+    db.record(UID, later, dict(power=False))
+    assert db.history(UID, boundary-120, boundary+120) == []
+    db.db.close()
+    db = Store(path)
+    assert db.monthly(UID, "2024-02", later, later)["daily"] == feb["daily"]
+    db.db.close()
+
+
+def test_monthly_backfill(tmp_path):
+    path = tmp_path / "legacy.sqlite"
+    db = Store(path)
+    db.record(UID, DAY, dict(power=True))
+    db.record(UID, DAY+60, dict(power=False))
+    db.db.close()
+    db = Store(path)
+    result = db.monthly(UID, "1970-01", DAY*10, None)
+    assert result["daily"] == [dict(date="1970-01-02", runtime_s=60, energy_kwh=None)]
+    db.db.close()
+
+
+def test_monthly_api(client):
+    c, _ = client
+    url = BASE + "/monthly"
+    assert c.get(url).json()["month"] == c.get(url).json()["today"][:7]
+    assert c.get(url+"?month=2024-02").json()["daily"] == []
+    assert c.get(url+"?month=2024-13").status_code == 422

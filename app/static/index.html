@@ -30,6 +30,16 @@
 <div id="plot" role="group" aria-label="Hourly usage"></div>
 <div id="detail" role="status"></div>
 </section>
+<section id="calendar">
+<h2>Monthly usage</h2>
+<div class="row months">
+<button id="prevMonth" aria-label="Previous month">&lt;</button>
+<input id="month" type="month" aria-label="Year and month">
+<button id="nextMonth" aria-label="Next month">&gt;</button>
+</div>
+<div class="week" aria-hidden="true"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+<div id="dates" aria-live="polite"></div>
+</section>
 <section class="totals"><h2>Rolling totals</h2>
 <table><thead><tr><th>Period</th><th>Energy</th><th>Runtime</th><th>Avg room</th></tr></thead><tbody></tbody></table>
 </section>

@@ -37,6 +37,67 @@ function render() {
   }
   lock(!live);
 }
+const picker = $("#month");
+let calendarRequest = 0;
+function monthControls() {
+  $("#prevMonth").disabled = !picker.value || picker.value <= picker.min;
+  $("#nextMonth").disabled = !picker.value || picker.value >= picker.max;
+}
+function shiftMonth(delta) {
+  const [year, month] = picker.value.split("-").map(Number);
+  picker.value = new Date(Date.UTC(year, month-1+delta)).toISOString().slice(0,7);
+  loadCalendar(true);
+}
+$("#prevMonth").onclick = () => shiftMonth(-1);
+$("#nextMonth").onclick = () => shiftMonth(1);
+picker.onchange = () => {
+  if (!picker.value || !picker.checkValidity()) picker.value = picker.max;
+  loadCalendar(true);
+};
+monthControls();
+
+async function loadCalendar(changed = false) {
+  const request = ++calendarRequest;
+  const grid = $("#dates");
+  if (changed) grid.textContent = "Loading?";
+  monthControls();
+  try {
+    const query = picker.value ? "?month="+encodeURIComponent(picker.value) : "";
+    const data = await api("/"+ac.device_id+"/monthly"+query);
+    if (request !== calendarRequest) return;
+    picker.min = data.earliest;
+    picker.max = data.today.slice(0,7);
+    picker.value = data.month;
+    monthControls();
+    const [year, month] = data.month.split("-").map(Number);
+    const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const offset = new Date(Date.UTC(year, month-1, 1)).getUTCDay();
+    const days = new Map(data.daily.map(d => [d.date, d]));
+    const cells = [];
+    for (let i=1; i<=count; i++) {
+      const date = data.month+"-"+String(i).padStart(2,"0");
+      const day = days.get(date);
+      const cell = document.createElement("div");
+      if (i === 1) cell.style.gridColumnStart = offset+1;
+      if (date === data.today) cell.setAttribute("aria-current","date");
+      if (date > data.today) cell.className = "future";
+      const number = document.createElement("time");
+      number.dateTime = date;
+      number.textContent = i;
+      cell.append(number);
+      if (day?.runtime_s > 0 && date <= data.today) {
+        const value = document.createElement("span");
+        value.textContent = energy(day.energy_kwh);
+        cell.append(value);
+      }
+      cells.push(cell);
+    }
+    grid.replaceChildren(...cells);
+  } catch {
+    if (request === calendarRequest) grid.textContent = "Monthly usage unavailable";
+  }
+}
+
 async function refresh() {
   if (busy || polling) return;
   polling = true;
@@ -54,6 +115,7 @@ async function refresh() {
   } finally { polling = false; }
   if (Date.now() >= nextStats) {
     nextStats = Date.now() + 60000;
+    loadCalendar();
     try {
       const [day, week, month] = await Promise.all(["hours=24","days=7","days=30"]
         .map(query => api("/" + ac.device_id + "/stats?" + query)));

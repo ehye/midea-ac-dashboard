@@ -107,3 +107,8 @@ async def report(uid: str, request: Request, days: int = Query(7, ge=1, le=90),
         return ac.store.stats(uid, begin, end, ac.seen)
     return ac.store.history(uid, begin, end)
 
+
+@app.get("/api/devices/{uid}/monthly")
+async def monthly(uid: str, month: str | None = Query(None, pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")):
+    ac = worker(uid)
+    return ac.store.monthly(uid, month, int(time.time()), ac.seen)
