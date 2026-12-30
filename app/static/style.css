@@ -41,10 +41,17 @@ th:first-child,td:first-child{text-align:left}
 .months{margin:14px 0;gap:8px}
 .months button{width:42px;min-height:40px;font-size:18px}
 #month{min-width:0;max-width:65%;border:0;background:transparent;color:inherit;font:600 1rem system-ui;text-align:center}
-.week,#dates:not(:empty):has(div){display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
+.week,#dates:has(button){display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .week{font-size:.76rem;color:#506c70;margin-bottom:8px}
-#dates>div{min-height:60px;padding:6px 1px;border-top:1px solid #edf2f1;font-size:.88rem;font-variant-numeric:tabular-nums}
+#dates>button{background:transparent;color:inherit;border-radius:0;display:flex;flex-direction:column;align-items:center;min-height:60px;padding:6px 1px;border-top:1px solid #edf2f1;font-size:.88rem;font-variant-numeric:tabular-nums}
 #dates span{display:block;font-size:.69rem;line-height:1.2;font-weight:600;color:#086c62;margin-top:4px}
 #dates [aria-current]{background:#e6f4f1;border-radius:10px;font-weight:700}
 #dates .future{color:#829797}
-@media(max-width:490px){#dates span{max-width:5ch;margin-inline:auto}#dates>div{min-height:64px}}
+@media(max-width:490px){#dates span{max-width:5ch;margin-inline:auto}#dates>button{min-height:64px}}
+
+#dates button[aria-pressed=true]{background:#086c62;color:white;border-radius:10px}
+#dates button[aria-pressed=true] span{color:inherit}
+#dates button:enabled:hover{box-shadow:inset 0 0 0 1px #77b9ae;border-radius:10px}
+#dayDetails:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);text-align:center;background:#edf7f5;border-radius:14px;margin-top:12px;padding:12px 0;font-size:clamp(.68rem,3vw,.83rem);color:#506c70}
+#dayDetails strong{display:block;color:#08645c;font-size:clamp(.85rem,3.8vw,1.05rem);margin-top:3px}
+#dayDetails span{grid-column:1/-1}

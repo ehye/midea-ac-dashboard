@@ -52,6 +52,8 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
 
 ### Monthly usage
 
+Select a date to see runtime and the lowest and highest room temperatures recorded while the AC was on. Select it again to collapse. Missing temperatures appear as dashes. Older summaries gain temperature ranges only where raw readings remain.
+
 Use the arrows or month picker to browse Sunday-first calendars. Active days show estimated kWh, or a dash when meter readings are missing. Inactive dates show only the day number. The dashboard keeps daily summaries indefinitely and raw readings for 90 days. Existing readings are imported automatically. Previously deleted history cannot be recovered.
 
 ### Reading the usage chart

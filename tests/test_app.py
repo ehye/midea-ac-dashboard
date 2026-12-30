@@ -310,11 +310,12 @@ def test_monthly_archive(tmp_path):
     path = tmp_path / "archive.sqlite"
     db = Store(path)
     boundary = int(datetime(2024, 3, 1, tzinfo=SHANGHAI).timestamp())
-    db.record(UID, boundary-120, dict(power=True, total_energy_kwh=12))
+    db.record(UID, boundary-120, dict(power=True, total_energy_kwh=12, indoor_temperature=23.5))
     db.record(UID, boundary, dict(power=True))
     db.record(UID, boundary+120, dict(power=False, total_energy_kwh=13))
     feb = db.monthly(UID, "2024-02", boundary+120, boundary+120)
-    assert feb["daily"] == [dict(date="2024-02-29", runtime_s=120, energy_kwh=0.5)]
+    assert feb["daily"] == [dict(date="2024-02-29", runtime_s=120, energy_kwh=0.5,
+                                 min_indoor_c=23.5, max_indoor_c=23.5)]
     assert db.monthly(UID, None, boundary+120, boundary+120)["daily"][0]["energy_kwh"] == 0.5
     later = boundary + 100 * DAY
     db.record(UID, later, dict(power=False))
@@ -333,7 +334,8 @@ def test_monthly_backfill(tmp_path):
     db.db.close()
     db = Store(path)
     result = db.monthly(UID, "1970-01", DAY*10, None)
-    assert result["daily"] == [dict(date="1970-01-02", runtime_s=60, energy_kwh=None)]
+    assert result["daily"] == [dict(date="1970-01-02", runtime_s=60, energy_kwh=None,
+                                    min_indoor_c=None, max_indoor_c=None)]
     db.db.close()
 
 
@@ -343,3 +345,39 @@ def test_monthly_api(client):
     assert c.get(url).json()["month"] == c.get(url).json()["today"][:7]
     assert c.get(url+"?month=2024-02").json()["daily"] == []
     assert c.get(url+"?month=2024-13").status_code == 422
+
+
+def test_daily_room_range():
+    db = Store(":memory:")
+    boundary = DAY * 20000 - 28800
+    for offset, power, temp in [(-210, False, 35), (-150, True, 27), (-90, False, 16),
+                                (-30, True, 23.5), (30, True, 24), (90, False, 30)]:
+        db.record(UID, boundary+offset, dict(power=power, indoor_temperature=temp))
+    days = db.stats(UID, boundary-240, boundary+120, boundary+120)["daily"]
+    assert [(d["runtime_s"], d["min_indoor_c"], d["max_indoor_c"]) for d in days] == [
+        (90, 23.5, 27), (90, 23.5, 24)]
+    db.db.close()
+
+
+def test_migrate_daily_room_range(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.sqlite"
+    db = sqlite3.connect(path)
+    db.execute("""CREATE TABLE daily_usage(device_id TEXT, date TEXT, runtime_s INTEGER,
+                energy_kwh REAL, PRIMARY KEY(device_id, date))""")
+    db.execute("INSERT INTO daily_usage VALUES(?, '2020-01-01', 240, 0.3)", (UID,))
+    db.execute("CREATE TABLE samples(device_id TEXT, ts INTEGER, state TEXT, PRIMARY KEY(device_id, ts))")
+    for ts, power in [(DAY, True), (DAY+60, False)]:
+        db.execute("INSERT INTO samples VALUES(?,?,?)",
+                   (UID, ts, json.dumps(dict(power=power, indoor_temperature=22))))
+    db.commit()
+    db.close()
+    for _ in range(2):
+        store = Store(path)
+        old = store.monthly(UID, "2020-01", int(time.time()), None)["daily"][0]
+        assert old["runtime_s"] == 240 and old["energy_kwh"] == 0.3
+        assert old["min_indoor_c"] is old["max_indoor_c"] is None
+        day = store.monthly(UID, "1970-01", int(time.time()), None)["daily"][0]
+        assert day["min_indoor_c"] == day["max_indoor_c"] == 22
+        store.db.close()
