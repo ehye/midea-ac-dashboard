@@ -66,6 +66,7 @@ async function refresh() {
       }));
     } catch {
       nextStats = 0;
+      $("#plot").hidden = true;
       $("#plot").replaceChildren();
       for (const id of ["#energy","#runtime","tbody"]) $(id).textContent = "—";
       $("#detail").textContent = "History unavailable";
@@ -73,7 +74,7 @@ async function refresh() {
   }
 }
 
-let nextStats = 0, selected = 23;
+let nextStats = 0, selected = null;
 const timeLabel = new Intl.DateTimeFormat("en-GB", {
   timeZone:"Asia/Shanghai", hour:"2-digit", minute:"2-digit"
 });
@@ -89,42 +90,87 @@ function drawUsage(day) {
   $("#runtime").textContent = runtime(day);
   const plot = $("#plot");
   const focused = plot.contains(document.activeElement);
-  const peak = Math.max(0.2, Math.ceil(Math.max(...day.hourly.map(h => h.energy_kwh || 0))*5)/5);
-  const x = ts => (ts-day.start)/864;
+  const usage = day.usage_bars;
+  plot.hidden = !usage.length;
+  if (!usage.length) {
+    plot.replaceChildren();
+    selected = null;
+    $("#detail").textContent = day.observed_s ? "No AC activity" : "No readings";
+    return;
+  }
+  const start = usage[0].start, end = usage.at(-1).end;
+  const peak = Math.max(0.2, Math.ceil(Math.max(...usage.map(h => h.energy_kwh || 0))*5)/5);
+  const x = ts => 100 * (ts-start)/(end-start);
   const ticks = Array.from({length:5}, (_,i) =>
     `<line x1="0" y1="${i*25}%" x2="100%" y2="${i*25}%" stroke="#d7e6e5" stroke-dasharray="3 3"/>`);
-  const bars = day.hourly.map((h,i) => {
-    const height = h.energy_kwh * 100 / peak;
-    return h.energy_kwh == null
-      ? `<text x="${(i+.5)*100/24}%" y="96%" text-anchor="middle" fill="#547076">×</text>`
-      : `<rect x="${(i+.15)*100/24}%" y="${100-height}%" width="2.92%" height="${height}%" rx="3" fill="#138479"/>`;
+  const curves = [], markers = [];
+  let path = "", runStart, previousY;
+  usage.forEach((h, i) => {
+    const cx = x((h.start + h.end) / 2);
+    if (h.energy_kwh == null) {
+      markers.push(`<text x="${cx}%" y="96%" text-anchor="middle" fill="#547076">?</text>`);
+      return;
+    }
+    const cy = 100 - h.energy_kwh * 100 / peak;
+    const previous = usage[i-1], next = usage[i+1];
+    if (!path) {
+      runStart = x(h.start);
+      path = `M${runStart} ${cy} H${cx}`;
+    } else {
+      // Horizontal tangents keep each curve between adjacent readings.
+      const mid = (x((previous.start + previous.end) / 2) + cx) / 2;
+      path += ` C${mid} ${previousY} ${mid} ${cy} ${cx} ${cy}`;
+    }
+    previousY = cy;
+    markers.push(`<circle cx="${cx}%" cy="${cy}%" r="2.7" fill="white" stroke="#138479" stroke-width="1.6"/>`);
+    if (next?.start !== h.end || next.energy_kwh == null) {
+      path += ` H${x(h.end)}`;
+      curves.push(`<path d="${path} V100 H${runStart} Z" fill="url(#energyFill)"/>
+        <path d="${path}" fill="none" stroke="#138479" stroke-width="2.5" vector-effect="non-scaling-stroke"/>`);
+      path = "";
+    }
   });
-  const strip = day.intervals.map(v =>
-    `<rect x="${x(v.start)}%" width="${x(v.end)-x(v.start)}%" height="8" fill="${v.power?'#eba748':'#dce8e5'}"/>`);
-  plot.innerHTML = `<svg aria-hidden="true" width="100%" height="160">${ticks.join("")}${bars.join("")}</svg>
+  const strip = day.intervals.filter(v => v.power).map(v =>
+    `<rect x="${x(v.start)}%" width="${x(v.end)-x(v.start)}%" height="8" fill="#eba748"/>`);
+  plot.innerHTML = `<svg aria-hidden="true" width="100%" height="160">${ticks.join("")}<svg width="100%" height="160" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <defs><linearGradient id="energyFill" x2="0" y2="1">
+        <stop stop-color="#138479" stop-opacity=".26"/>
+        <stop offset="1" stop-color="#138479" stop-opacity=".02"/>
+      </linearGradient></defs>
+      ${curves.join("")}</svg>${markers.join("")}</svg>
     <svg aria-hidden="true" width="100%" height="8">${strip.join("")}</svg>`;
   for(let i=0;i<=4;i++){
-    const y = document.createElement("span"), t = document.createElement("time");
+    const y = document.createElement("span");
     y.style.top = i*40+"px";
     y.textContent = (peak*(4-i)/4).toFixed(2);
-    t.style.left = i*25+"%";
-    t.textContent = label(day.start+i*21600);
-    plot.append(y,t);
+    plot.append(y);
+  }
+  const step = Math.max(1, Math.ceil((end-start)/3600 / 5)) * 3600;
+  const labels = [start];
+  for (let t = Math.ceil(start/step)*step; t < end; t += step) {
+    if (x(t)-x(labels.at(-1)) >= 20 && x(t) <= 80) labels.push(t);
+  }
+  for (const ts of [...labels, end]) {
+    const tick = document.createElement("time");
+    tick.style.left = x(ts)+"%";
+    tick.textContent = label(ts);
+    plot.append(tick);
   }
   const buttons = [];
   function select(i) {
-    selected = i;
+    selected = usage[i].start;
     buttons.forEach((b,j) => b.setAttribute("aria-pressed", String(i===j)));
     $("#detail").textContent = buttons[i].getAttribute("aria-label");
   }
-  day.hourly.forEach((h,i) => {
+  usage.forEach((h,i) => {
     const b = document.createElement("button");
     const amount = h.energy_kwh == null ? "No reading" : energy(h.energy_kwh);
-    const duration = !h.observed_s ? "Unknown" : h.runtime_s ? runtime(h)+" on" : "Off";
-    const partial = h.observed_s < 3600 || h.energy_observed_s < 3600;
-    b.setAttribute("aria-label", label(h.start)+" – "+label(h.start+3600)+" · "+amount+
+    const duration = runtime({observed_s:true, runtime_s:h.end-h.start})+" on";
+    const partial = h.energy_observed_s < h.end-h.start;
+    b.setAttribute("aria-label", label(h.start)+" – "+label(h.end)+" · "+amount+
       " · "+duration+(partial ? " (partial)" : ""));
-    b.style.left = i*100/24+"%";
+    b.style.left = x(h.start)+"%";
+    b.style.width = (x(h.end)-x(h.start))+"%";
     b.onclick = b.onfocus = b.onmouseenter = () => select(i);
     b.onkeydown = e => {
       if (["ArrowLeft","ArrowRight"].includes(e.key)) buttons[i+(e.key==="ArrowLeft"?-1:1)]?.focus();
@@ -132,8 +178,10 @@ function drawUsage(day) {
     buttons.push(b);
     plot.append(b);
   });
-  select(selected);
-  if (focused) buttons[selected].focus({preventScroll:true});
+  const match = usage.findIndex(h => h.start === selected);
+  const index = match < 0 ? buttons.length-1 : match;
+  select(index);
+  if (focused) buttons[index].focus({preventScroll:true});
 }
 async function send(key, value) {
   if (busy || ac.stale) return;

@@ -54,6 +54,7 @@ class Store:
         hours = [dict(start=start + i * 3600, runtime_s=0, observed_s=0,
                       energy_kwh=None, energy_observed_s=0) for i in range(24)] if hourly else []
         intervals = []
+        meter_spans = []
 
         def segments(left, right):
             t = max(start, left)
@@ -80,6 +81,8 @@ class Store:
             if value is not None and (previous is None or stamp > previous[0]):
                 if previous and value >= previous[1]:
                     before, counter = previous
+                    if hourly:
+                        meter_spans.append((before, stamp, (value - counter) / (stamp - before)))
                     for targets, seconds in segments(before, stamp):
                         delta = (value - counter) * seconds / (stamp - before)
                         for item in targets:
@@ -122,6 +125,34 @@ class Store:
             if item["energy_kwh"] is not None:
                 item["energy_kwh"] = round(item["energy_kwh"], 5 if "start" in item else 2)
         if hourly:
-            result.update(start=start, end=end, hourly=hours, intervals=intervals)
+            result.update(start=start, end=end, hourly=hours, intervals=intervals,
+                          usage_bars=usage_bars(intervals, meter_spans))
         return dict(result, daily=daily, gap_s=end-start-result["observed_s"])
 
+
+def usage_bars(intervals, meter_spans):
+    """Split observed runs at UTC+8 clock hours, retaining the meter interpolation rate."""
+    bars = []
+    index = 0
+    for interval in intervals:
+        if not interval["power"]:
+            continue
+        left = interval["start"]
+        while left < interval["end"]:
+            right = min(interval["end"], left - left % 3600 + 3600)
+            covered = 0
+            energy = 0
+            while index < len(meter_spans):
+                start, end, rate = meter_spans[index]
+                if start >= right:
+                    break
+                seconds = max(0, min(end, right) - max(start, left))
+                covered += seconds
+                energy += seconds * rate
+                if end > right:
+                    break
+                index += 1
+            bars.append(dict(start=left, end=right, energy_observed_s=covered,
+                             energy_kwh=round(energy, 5) if covered else None))
+            left = right
+    return bars

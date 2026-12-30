@@ -270,3 +270,34 @@ def test_mode_after_external_shutdown(client):
     assert response.status_code == 200
     assert response.json()["power"] is True and response.json()["mode"] == 3
     assert d.writes == [("mode", 2), ("mode", 3)]
+
+
+def test_clock_hour_usage_bars():
+    db = Store(":memory:")
+    midnight = DAY * 20000 - 28800
+    start, stop = midnight - 317 * 60, midnight + 83 * 60
+    for minute in range(0, 401, 5):
+        db.record(UID, start + minute * 60,
+                  dict(power=minute < 400, total_energy_kwh=minute / 60))
+    end = midnight + 9 * 3600
+    result = db.stats(UID, end-DAY, end, stop, hourly=True)
+    bars = result["usage_bars"]
+    assert bars[0]["start"] == start and bars[-1]["end"] == stop
+    assert [b["end"] - b["start"] for b in bars] == [1020] + [3600]*6 + [1380]
+    assert all(b["start"] % 3600 == 0 for b in bars[1:])
+    assert sum(b["energy_kwh"] for b in bars) == pytest.approx(400/60, abs=1e-5)
+    db.db.close()
+
+
+def test_usage_bar_gaps_and_missing_meter():
+    from app.store import usage_bars
+
+    spans = [dict(start=100, end=200, power=True),
+             dict(start=200, end=300, power=False),
+             dict(start=300, end=400, power=True)]
+    bars = usage_bars(spans, [(50, 350, 0.001)])
+    assert [(b["start"], b["end"], b["energy_kwh"]) for b in bars] == [
+        (100, 200, 0.1), (300, 400, 0.05)]
+    assert bars[-1]["energy_observed_s"] == 50
+    assert usage_bars(spans, [])[0]["energy_kwh"] is None
+    assert usage_bars([], []) == []

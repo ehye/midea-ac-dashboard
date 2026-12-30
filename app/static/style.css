@@ -30,10 +30,10 @@ th:first-child,td:first-child{text-align:left}
 @media(max-width:380px){section{padding:14px}th,td,small{font-size:.74rem}}
 
 #watts{color:#08645c;background:#edf7f5;padding:4px 10px;border-radius:20px;font-weight:600}
-#plot{position:relative;margin:20px 16px 32px 33px;height:178px;font-size:11px;color:#506c70}
+#plot{position:relative;margin:20px 18px 32px 33px;height:178px;font-size:11px;color:#506c70}
 #plot svg{display:block;overflow:visible;margin-bottom:10px}
 #plot span,#plot time{position:absolute;right:102%;transform:translateY(-50%)}
 #plot time{right:auto;top:102%;transform:translateX(-50%)}
-#plot button{position:absolute;top:0;height:100%;width:4.16667%;padding:0;background:transparent;border-radius:4px}
+#plot button{position:absolute;top:0;height:100%;padding:0;background:transparent;border-radius:4px}
 #plot button[aria-pressed=true]{background:#086c6218;outline:1px solid #8cbdb5}
 #detail{border:1px solid #dae7e6;border-radius:12px;padding:10px;font-size:14px;margin:14px 0 6px;font-variant-numeric:tabular-nums}
