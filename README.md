@@ -42,7 +42,7 @@ Minimal, offline, self-hosted Docker web dashboard for monitoring and controllin
 
 - `GET /health` — Process and SQLite health check
 - `GET /api/devices` — Cached AC status, meter readings, capabilities, and stale/online flags
-- `POST /api/devices/{id}/control` — Single-field AC control with readback confirmation
+- `POST /api/devices/{id}/control` — Single-field AC control with readback confirmation. Mode changes require power on (409 if off). While off, the dashboard keeps a mode selection until reload or power-on. Pressing Power sends `power_on_mode` (1?5) to start in that mode.
 - `GET /api/devices/{id}/history?days=7` — Recorded samples (`days=1..90` or `from`/`to` UTC epoch seconds)
 - `GET /api/devices/{id}/stats?days=7` — Daily and period runtime, temperature, and energy totals (`UTC+8`)
 

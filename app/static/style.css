@@ -11,7 +11,7 @@ button,select{border:none;border-radius:14px;background:#e6f1ef;font:inherit;col
 button:disabled,select:disabled{opacity:.55;cursor:default}
 #power{border-radius:28px;min-width:84px;font-weight:600}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0 10px}
-.pair,legend,small,p,th{color:#506c70;font-size:.84rem}
+.pair,legend,small,th{color:#506c70;font-size:.84rem}
 b,select{display:block;color:#143a40;font-size:1rem;width:100%;margin-top:4px}
 select{padding:0 6px;min-width:0}
 label{min-width:0}
@@ -20,7 +20,7 @@ fieldset{border:none;border-top:1px solid #dae6e4;margin:24px 0 0;min-width:0;pa
 legend{margin:auto;padding:0 12px}
 fieldset button{font-size:1.7rem;width:50px;border-radius:50%}
 #target{font-size:clamp(2rem,10vw,3rem);letter-spacing:-.06em;font-weight:500}
-p{text-align:center;margin:12px 0 22px}
+section+section{margin-top:14px}
 #message{color:#983c10}
 .meter{background:#edf7f5;padding:14px;border-radius:12px;font-variant-numeric:tabular-nums}
 .meter b{font-size:1.15rem;color:#08645c}
@@ -36,9 +36,4 @@ th:first-child,td:first-child{text-align:left}
 #plot time{right:auto;top:102%;transform:translateX(-50%)}
 #plot button{position:absolute;top:0;height:100%;width:4.16667%;padding:0;background:transparent;border-radius:4px}
 #plot button[aria-pressed=true]{background:#086c6218;outline:1px solid #8cbdb5}
-.legend{display:flex;justify-content:center;gap:10px;color:#547076;font-size:12px}
-.legend span:before{content:"";display:inline-block;width:9px;height:9px;background:#138479;border-radius:2px;margin-right:4px}
-.legend span:nth-child(2):before{background:#eba748}
-.legend span:nth-child(3):before{background:#dce8e5}
 #detail{border:1px solid #dae7e6;border-radius:12px;padding:10px;font-size:14px;margin:14px 0 6px;font-variant-numeric:tabular-nums}
-.totals{margin-top:14px}

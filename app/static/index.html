@@ -9,7 +9,7 @@
 <main>
 <header><h1>Home climate</h1><span id="badge">Connecting</span></header>
 <section>
-<div class="row"><strong>AC</strong><button id="power" disabled aria-label="AC power" role="switch" aria-checked="false">Off</button></div>
+<div class="row"><strong id="acTitle" role="status"></strong><button id="power" disabled aria-label="AC power" role="switch" aria-checked="false">Off</button></div>
 <div class="pair"><div>Room<b id="room">—</b></div><div>Outdoor<b id="outside">—</b></div></div>
 <fieldset disabled>
 <legend>Target temperature</legend>
@@ -19,24 +19,19 @@
 <label>Fan speed<select id="fan"><option disabled value="">—</option><option value="102">Auto</option><option value="20">Low · 20%</option><option value="50">Medium · 50%</option><option value="80">High · 80%</option><option value="100">Max · 100%</option></select></label>
 </div>
 </fieldset>
-<small>Changing mode turns AC on.</small>
 <div role="status" id="message"></div>
 </section>
-<p id="seen">Waiting for first reading</p>
 <section>
 <div class="row"><h2>Last 24 hours</h2><span id="watts">—</span></div>
-<small id="meterSeen"></small>
 <div class="pair meter">
 <div>Energy used<b id="energy">—</b></div><div>Runtime<b id="runtime">—</b></div>
 </div>
 <div class="row"><strong>Hourly usage</strong><small>kWh · UTC+8</small></div>
 <div id="plot" role="group" aria-label="Hourly usage"></div>
-<div class="legend"><span>Energy</span><span>AC on</span><span>AC off</span> × Missing</div>
 <div id="detail" role="status"></div>
-<small id="coverage"></small>
 </section>
 <section class="totals"><h2>Rolling totals</h2>
 <table><thead><tr><th>Period</th><th>Energy</th><th>Runtime</th><th>Avg room</th></tr></thead><tbody></tbody></table>
-<small>Energy estimated between meter readings. Runtime counts observed time with AC on.</small></section>
+</section>
 </main>
 </html>

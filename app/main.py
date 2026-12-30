@@ -75,6 +75,8 @@ async def control(uid: str, request: Request):
     if not isinstance(body, dict) or len(body) != 1 or not valid(*next(iter(body.items()))):
         raise HTTPException(422, "Invalid control")
     result = await ac.exchange(next(iter(body.items())))
+    if result == "off":
+        raise HTTPException(409, "AC is off")
     if result != "ok":
         raise HTTPException(503 if result == "stale" else 502, result)
     return ac.snapshot()

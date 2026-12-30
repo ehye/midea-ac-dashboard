@@ -1,9 +1,7 @@
 const $ = s => document.querySelector(s);
 const energy = n => Number.isFinite(n) ? n.toFixed(2) + " kWh" : "—";
 const temp = n => n == null ? "—" : n + "°C";
-const clock = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "medium"
-});
+let pendingMode = null;
 let ac, busy = false, polling = false;
 async function api(path, options) {
   const response = await fetch("/api/devices" + path, {cache:"no-store", ...options});
@@ -19,7 +17,6 @@ function render() {
   $("#badge").textContent = live ? "Online" : ac.last_seen ? "Stale" : "Offline";
   $("#badge").classList.toggle("live", live);
   $("#watts").textContent = live && Number.isFinite(ac.power_w) ? ac.power_w + " W" : "—";
-  $("#meterSeen").textContent = ac.meter_seen ? "Last meter update " + clock.format(ac.meter_seen*1000) : "Waiting for meter";
   $("#room").textContent = temp(ac.indoor_temperature);
   $("#outside").textContent = temp(ac.outdoor_temperature);
   $("#target").textContent = temp(t);
@@ -27,7 +24,9 @@ function render() {
   $("#power").setAttribute("aria-checked", String(!!ac.power));
   $("#minus").disabled = t == null || t <= 17;
   $("#plus").disabled = t == null || t >= 30;
-  $("#mode").value = ac.mode || "";
+  if (ac.power === true) pendingMode = null;
+  $("#mode").disabled = ac.power == null;
+  $("#mode").value = pendingMode ?? ac.mode ?? "";
   const fan = $("#fan");
   fan.querySelector("[data-extra]")?.remove();
   fan.value = ac.fan_speed ?? "";
@@ -36,8 +35,6 @@ function render() {
     option.dataset.extra = "";
     fan.add(option);
   }
-  $("#seen").textContent = ac.last_seen ?
-    "Last seen " + clock.format(ac.last_seen * 1000) + " UTC+8" : "Waiting for first reading";
   lock(!live);
 }
 async function refresh() {
@@ -70,7 +67,7 @@ async function refresh() {
     } catch {
       nextStats = 0;
       $("#plot").replaceChildren();
-      for (const id of ["#energy","#runtime","#coverage","tbody"]) $(id).textContent = "—";
+      for (const id of ["#energy","#runtime","tbody"]) $(id).textContent = "—";
       $("#detail").textContent = "History unavailable";
     }
   }
@@ -90,8 +87,6 @@ function runtime(s) {
 function drawUsage(day) {
   $("#energy").textContent = energy(day.energy_kwh);
   $("#runtime").textContent = runtime(day);
-  $("#coverage").textContent = "Estimated energy · Meter coverage " +
-    Math.floor(day.energy_observed_s / 864)+"% · Runtime coverage "+Math.floor(day.observed_s/864)+"%";
   const plot = $("#plot");
   const focused = plot.contains(document.activeElement);
   const peak = Math.max(0.2, Math.ceil(Math.max(...day.hourly.map(h => h.energy_kwh || 0))*5)/5);
@@ -144,21 +139,35 @@ async function send(key, value) {
   if (busy || ac.stale) return;
   busy = true;
   lock(true);
-  $("#message").textContent = "Checking with AC…";
+  $("#message").textContent = "";
+  $("#acTitle").textContent = "Checking with AC…";
   try {
     ac = await api("/"+ac.device_id+"/control", {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({[key]:value})
     });
-    $("#message").textContent = "";
     render();
   } catch {
     $("#message").textContent = "Change unconfirmed. Check AC before retrying.";
-  } finally { busy = false; refresh(); }
+  } finally {
+    $("#acTitle").textContent = "";
+    busy = false;
+    refresh();
+  }
 }
-$("#power").onclick = () => send("power", !ac.power);
+$("#power").onclick = () => ac.power === false && pendingMode != null
+  ? send("power_on_mode", pendingMode)
+  : send("power", !ac.power);
 $("#minus").onclick = () => send("target_temperature", Math.max(17, ac.target_temperature-0.5));
 $("#plus").onclick = () => send("target_temperature", Math.min(30, ac.target_temperature+0.5));
-$("#mode").onchange = e => send("mode", Number(e.target.value));
+$("#mode").onchange = e => {
+  const mode = Number(e.target.value);
+  if (ac.power === false) {
+    pendingMode = mode === ac.mode ? null : mode;
+    render();
+  } else if (ac.power === true) {
+    send("mode", mode);
+  }
+};
 $("#fan").onchange = e => send("fan_speed", Number(e.target.value));
 refresh();
 setInterval(refresh, 10000);
